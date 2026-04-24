@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cricket Scorer Pro | Umpire Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --bg: #0f172a; --card: rgba(255,255,255,0.05); --primary: #3b82f6; --accent: #fbbf24; }
+        body { background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .glass { background: var(--card); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); border-radius: 24px; padding: 30px; width: 90%; max-width: 450px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+        input { width: 100%; padding: 12px; margin: 10px 0; border-radius: 10px; border: none; background: rgba(255,255,255,0.1); color: white; box-sizing: border-box; text-align: center; font-size: 16px; }
+        .btn { background: var(--primary); color: white; padding: 14px; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; transition: 0.3s; }
+        .btn:active { transform: scale(0.98); }
+        .tab-bar { display: none; justify-content: space-around; background: rgba(0,0,0,0.3); border-radius: 15px; padding: 5px; margin-bottom: 25px; }
+        .tab-btn { background: transparent; color: #94a3b8; border: none; padding: 10px; cursor: pointer; font-weight: bold; flex: 1; border-radius: 10px; }
+        .tab-btn.active { background: var(--primary); color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .score-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px; }
+        .score-btn { height: 60px; border-radius: 15px; font-size: 22px; background: #1e293b; color: var(--accent); border: 1px solid var(--accent); font-weight: bold; }
+        #mainScore { font-size: 64px; margin: 10px 0; color: var(--accent); }
+        #playerList { margin-top: 15px; max-height: 150px; overflow-y: auto; text-align: left; background: rgba(0,0,0,0.2); padding: 10px; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <div class="glass">
+        <div id="login-page">
+            <h2 style="margin-bottom:5px;">🏏 Umpire Login</h2>
+            <p style="color:#94a3b8; font-size:14px; margin-bottom:20px;">Enter ID & Password</p>
+            <input type="text" id="uID" placeholder="Umpire ID">
+            <input type="password" id="uPass" placeholder="Password">
+            <button class="btn" onclick="checkAuth()" style="background:#10b981">Access Dashboard</button>
+        </div>
+
+        <div id="dashboard" style="display:none">
+            <div class="tab-bar" id="tabBar" style="display:flex">
+                <button class="tab-btn active" id="b1" onclick="tab('p-tab','b1')">Players</button>
+                <button class="tab-btn" id="b2" onclick="tab('t-tab','b2')">Teams</button>
+                <button class="tab-btn" id="b3" onclick="tab('m-tab','b3')">Match</button>
+            </div>
+
+            <div class="tab-content active" id="p-tab">
+                <input type="text" id="pName" placeholder="New Player Name">
+                <button class="btn" onclick="register()">Add Player</button>
+                <div id="playerList">Loading players...</div>
+            </div>
+
+            <div class="tab-content" id="t-tab">
+                <h3>Teams Setup</h3>
+                <input type="text" id="t1" placeholder="Team 1 Name">
+                <input type="text" id="t2" placeholder="Team 2 Name">
+                <p style="font-size:12px; color:#94a3b8">Ready for Match Day!</p>
+            </div>
+
+            <div class="tab-content" id="m-tab">
+                <h1 id="mainScore">0 - 0</h1>
+                <p id="overs" style="font-size:20px; color:#94a3b8">Overs: 0.0</p>
+                <div class="score-grid">
+                    <button class="score-btn" onclick="addRun(1)">1</button>
+                    <button class="score-btn" onclick="addRun(4)">4</button>
+                    <button class="score-btn" onclick="addRun(6)">6</button>
+                    <button class="score-btn" onclick="addRun('W')" style="background:#ef4444; color:white; border:none">W</button>
+                </div>
+                <div style="display:flex; gap:10px; margin-top:15px">
+                    <button class="btn" onclick="undo()" style="background:#64748b">Undo</button>
+                    <button class="btn" onclick="addRun(0)" style="background:#1e293b; border:1px solid #fbbf24">Dot</button>
+                </div>
+                <button class="btn" onclick="saveMatch()" style="background:#10b981; margin-top:20px">FINISH & SAVE</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const URL = 'https://syqprpqgnvgndbyshrnt.supabase.co';
+    const KEY = 'sb_publishable__eoSI1XUXzrLrywIpnuTdw_PAK-Z59M';
+    const _db = supabase.createClient(URL, KEY);
+
+    let r=0, w=0, b=0, history=[];
+
+    function checkAuth() {
+        const id = document.getElementById('uID').value;
+        const ps = document.getElementById('uPass').value;
+        if(id === "umpire01" && ps === "admin123") {
+            document.getElementById('login-page').style.display = 'none';
+            document.getElementById('dashboard').style.display = 'block';
+            loadPlayers();
+        } else alert("Invalid Login!");
+    }
+
+    function tab(tId, bId) {
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(tId).classList.add('active');
+        document.getElementById(bId).classList.add('active');
+    }
+
+    async function register() {
+        const name = document.getElementById('pName').value;
+        if(!name) return;
+        const { error } = await _db.from('players').insert([{name}]);
+        if(!error) { alert("Saved!"); document.getElementById('pName').value=""; loadPlayers(); }
+    }
+
+    async function loadPlayers() {
+        const { data } = await _db.from('players').select('name');
+        if(data) document.getElementById('playerList').innerHTML = data.map(p => `<div>👤 ${p.name}</div>`).join('');
+    }
+
+    function addRun(val) {
+        history.push({r, w, b});
+        if(val === 'W') w++; else r += val;
+        b++;
+        refresh();
+    }
+
+    function undo() {
+        if(history.length > 0) { const last = history.pop(); r=last.r; w=last.w; b=last.b; refresh(); }
+    }
+
+    function refresh() {
+        document.getElementById('mainScore').innerText = `${r} - ${w}`;
+        document.getElementById('overs').innerText = `Overs: ${Math.floor(b/6)}.${b%6}`;
+    }
+
+    async function saveMatch() {
+        if(!confirm("End match?")) return;
+        const { error } = await _db.from('matches').insert([{
+            final_score: `${r}-${w}`,
+            team_a: document.getElementById('t1').value || "Team A",
+            team_b: document.getElementById('t2').value || "Team B"
+        }]);
+        if(!error) { alert("🏆 Match Saved!"); r=0; w=0; b=0; history=[]; refresh(); }
+    }
+</script>
+</body>
+</html>
